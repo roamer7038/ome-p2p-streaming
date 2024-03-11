@@ -40,7 +40,7 @@ func main() {
 	var (
 		signalingUrl = flag.String("url", "wss://edges.tis-mlec.net/app", "OvenMediaEngine Signaling URL")
 		// streamKey
-		streamKey = flag.String("stream", "insta360pro2", "Stream Key")
+		streamKey = flag.String("stream", "qe651100810", "Stream Key")
 		// force turn relay
 		forceTurnRelay = flag.Bool("relay", false, "Force TURN relay")
 		// log level

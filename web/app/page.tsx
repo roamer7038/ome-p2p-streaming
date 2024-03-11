@@ -2,24 +2,15 @@
 
 import Image from 'next/image';
 import { Navbar, Footer, Button, Hero } from 'react-daisyui';
-import { useMediaChannel } from '@/components/multimedia/hooks/useMediaChannel';
-import { useDataChannel } from '@/components/multimedia/hooks/useDataChannel';
+import useRtpReceiver from '@/components/multimedia/hooks/useRtpReceiver';
 
 export default function Home() {
-  // const mediaChannel = useMediaChannel({
-  //   signalingServerUrl: 'wss://edges.tis-mlec.net/app/qe651100810'
-  // });
-
-  // const dataChannel = useDataChannel({
-  //   signalingServerUrl: 'ws://localhost:8080/app/qe651100810'
-  // });
-
   return (
     <>
       <Navbar className="rounded-box text-primary-content">
         <Navbar.Start>
           <Button tag="a" className="text-xl normal-case" color="ghost">
-            React DaisyUI
+            RTP on DataChannel Demo
           </Button>
         </Navbar.Start>
         <Navbar.Center></Navbar.Center>
@@ -28,12 +19,15 @@ export default function Home() {
 
       <Hero className="min-h-[30rem] bg-base-200">
         <Hero.Content>
-          <Image className="relative" src="/next.svg" alt="Next.js Logo" width={180} height={37} priority />
-          <div>
+          {/* <Image className="relative" src="/next.svg" alt="Next.js Logo" width={180} height={37} priority /> */}
+          <canvas id="receiver" width="1280" height="640">
+            <RTPReceiver />
+          </canvas>
+          {/* <div>
             <h1 className="text-5xl font-bold">Hello Next.js!</h1>
             <p className="py-6">Next.js Web Application Template</p>
             <Button color="primary">Get Started</Button>
-          </div>
+          </div> */}
         </Hero.Content>
       </Hero>
 
@@ -75,4 +69,12 @@ export default function Home() {
       </Footer>
     </>
   );
+}
+
+function RTPReceiver() {
+  const rtpReceiver = useRtpReceiver({
+    signalingServerUrl: 'ws://localhost:8080/app/qe651100810'
+  });
+
+  return <></>;
 }

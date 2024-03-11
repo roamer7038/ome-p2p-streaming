@@ -1,9 +1,40 @@
 import { EventEmitter } from 'events';
-import { SignalingTransport, SignalingClient, ConnectionState, SignalingStep } from './types';
+import { SignalingTransport, SignalingClient } from './types';
 import { WebSocketTransport } from './WebSocketTransport';
 
-// Represents a signaling message.
-export interface OMESignalingMessage {
+// クライアントの接続状態を定義
+export const ConnectionState = {
+  // クライアントを初期化，まだWebSocketコネクションが開かれていない
+  NEW: 'new',
+  // WebSocketコネクションが開かれている
+  WEBSOCKET_OPEN: 'open',
+  // WebRTC接続を試みている
+  SIGNALING: 'signaling',
+  // WebRTCコネクションが開かれている
+  CONNECTING: 'connecting',
+  // WebRTC接続に失敗，もしくは切断された
+  FAILED: 'failed',
+  // WebSocket接続に失敗，もしくは切断された
+  WEBSOCKET_CLOSE: 'close'
+} as const;
+// eslint-disable-next-line
+export type ConnectionState = (typeof ConnectionState)[keyof typeof ConnectionState];
+
+// シグナリングの状態遷移を定義
+// 繋がらないときにどこの処理で詰まってるかの目安
+export const SignalingStep = {
+  CONNECT_WEBSOCKET: 'CONNECT_WEBSOCKET',
+  REQUEST_OFFER: 'REQUEST_OFFER',
+  CREATE_ANSWER_SDP: 'CREATE_ANSWER_SDP',
+  ICE_CANDIDATE: 'ICE_CANDIDATE',
+  RESPONSE_ANSWER: 'RESPONSE_ANSWER',
+  FINISHED: 'FINISHED'
+} as const;
+// eslint-disable-next-line
+export type SignalingStep = (typeof SignalingStep)[keyof typeof SignalingStep];
+
+// シグナリングメッセージを定義
+export interface OmeSignalingMessage {
   id?: number;
   command?: string;
   sdp?: RTCSessionDescriptionInit;
@@ -13,132 +44,94 @@ export interface OMESignalingMessage {
   error?: string;
 }
 
-// Represents a signaling client for WebRTC communication.
+// OvenMediaEngine(OME)互換のWebRTCシグナリングクライアント
 export class OmeSignalingClient extends EventEmitter implements SignalingClient {
-  // The transport used for signaling.
-  private transport: SignalingTransport;
-
-  // The current step in the signaling process.
+  readonly url: string;
+  private socket: SignalingTransport | null = null;
   private signalingStep: SignalingStep = SignalingStep.CONNECT_WEBSOCKET;
 
-  // The current connection state.
+  // setter/getter用
   private _connectionState: ConnectionState = ConnectionState.NEW;
-
-  // Indicates whether the client is online or not.
   private _isOnline: boolean = false;
 
-  // The ID assigned by the signaling server.
+  // OMEから割り当てられたセッションID
   private id: number | undefined;
 
-  // The RTCPeerConnection instance used for WebRTC communication.
+  // WebRTC RTCPeerConnection関連
   private peerConnection: RTCPeerConnection | undefined;
   private offer: RTCSessionDescriptionInit | undefined;
   private answer: RTCSessionDescriptionInit | undefined;
   private localIceCandidates: RTCIceCandidate[] = [];
   private remoteIceCandidates: RTCIceCandidate[] = [];
   private iceServers: RTCIceServer[] = [];
-  iceTransportPolicy: RTCIceTransportPolicy = 'relay';
+  iceTransportPolicy: RTCIceTransportPolicy = 'all'; // 'relay' | 'all'
 
-  // Indicates whether the client should automatically retry signaling on failure.
-  autoRetry: boolean = true;
-
-  // The interval (in milliseconds) between signaling retries.
-  retryInterval: number = 5000;
-
-  // The maximum number of signaling retries.
-  retryCount: number = Infinity;
-
-  // The current number of signaling retries.
+  // 接続失敗時に再接続を試みるかどうか
+  private autoRetry: boolean = true;
+  private retryInterval: number = 5000; // 再接続の試行間隔（ミリ秒）
+  private retryCount: number = Infinity; // 再接続の最大試行回数
   private currentRetryCount: number = 0;
 
-  // The factory function for creating RTCPeerConnection instances.
-  // createRTCPeerConnection: (config?: RTCConfiguration) => RTCPeerConnection;
-
-  // Creates a new instance of OmeSignalingClient.
-  constructor(url: string, transport?: SignalingTransport) {
+  constructor(url: string) {
     super();
-    this.transport = transport || new WebSocketTransport(url);
-
-    // Set the default RTCPeerConnection factory function
-    // this.createRTCPeerConnection = (config?: RTCConfiguration) => {
-    //   // Set ICE servers and ICE transport policy
-    //   return new RTCPeerConnection(config);
-    // };
+    this.url = url;
   }
 
-  init() {
-    this.offer = undefined;
-    this.answer = undefined;
-    this.localIceCandidates = [];
-    this.remoteIceCandidates = [];
-    this.iceServers = [];
-
-    this.peerConnection = undefined;
-
-    // Set up event handlers
-    this.transport.onMessage = this.onMessage.bind(this);
-    this.transport.onOpen = this.onOpen.bind(this);
-    this.transport.onClose = this.onClose.bind(this);
-    this.transport.onError = this.onError.bind(this);
-  }
-
-  // Connects to the signaling server.
+  // シグナリングサーバに接続
   connect() {
+    // 再接続フラグを有効化
+    this.autoRetry = true;
+
+    // WebSocketTransportを初期化
+    this.socket = new WebSocketTransport(this.url);
+
+    // イベントハンドラを設定
+    this.socket.onMessage = this.onMessage.bind(this);
+    this.socket.onOpen = this.onOpen.bind(this);
+    this.socket.onClose = this.onClose.bind(this);
+    this.socket.onError = this.onError.bind(this);
     this.nextSignalingStep(SignalingStep.CONNECT_WEBSOCKET);
   }
 
-  // Disconnects from the signaling server.
+  // シグナリングサーバから切断
   disconnect() {
-    this.peerConnection?.close();
-    this.transport.disconnect();
-
-    this.retryConnect(SignalingStep.CONNECT_WEBSOCKET);
+    this.socket?.disconnect();
   }
 
-  // Closes the signaling client (no retry)
-  close() {
-    // Stop retrying
-    this.autoRetry = false;
-
-    if (this.transport) {
-      this.transport.disconnect();
-    }
-  }
-
-  // Create RTCPeerConnection
+  // RTCPeerConnectionを生成（オーバーライドしてカスタマイズ可能）
   createRTCPeerConnection(config: RTCConfiguration): RTCPeerConnection {
     return new RTCPeerConnection(config);
   }
 
-  // Gets the current connection state.
+  // 接続状態を取得
   get connectionState(): ConnectionState {
     return this._connectionState;
   }
 
-  // Sets the current connection state.
+  // 接続状態を設定
   private set connectionState(state: ConnectionState) {
     this._connectionState = state;
     this.emit('connectionstatechange', state);
   }
 
-  // Gets the current online state.
+  // オンライン状態を取得
   get isOnline(): boolean {
     return this._isOnline;
   }
 
-  // Sets the current online state.
+  // オンライン状態を設定
   private set isOnline(online: boolean) {
     this._isOnline = online;
     this.emit('onlinestatechange', online);
   }
 
-  // Handles the retry logic for failed signaling steps.
+  // 再接続を試みる
   private retryConnect(signalingStep: SignalingStep): void {
     console.debug(`Recovary Step: ${this.signalingStep}`, signalingStep);
 
     if (this.autoRetry) {
       if (this.currentRetryCount < this.retryCount) {
-        // Wait for a certain interval before retrying the signaling step
+        // 一定時間後に再接続を試みる
         setTimeout(() => {
           this.currentRetryCount++;
           this.nextSignalingStep(signalingStep);
@@ -149,9 +142,9 @@ export class OmeSignalingClient extends EventEmitter implements SignalingClient 
     }
   }
 
-  // Handles the incoming signaling message.
+  // シグナリングメッセージを処理
   private onMessage = <T>(message: T) => {
-    const signalingMessage: OMESignalingMessage = message as OMESignalingMessage;
+    const signalingMessage: OmeSignalingMessage = message as OmeSignalingMessage;
 
     switch (signalingMessage.code) {
       case 200: {
@@ -180,47 +173,49 @@ export class OmeSignalingClient extends EventEmitter implements SignalingClient 
     }
   };
 
-  /**
-   * Handles the event when the WebSocket connection is opened.
-   * Sets the connection state to WEBSOCKET_OPEN and initiates the next signaling step by requesting an offer.
-   */
+  // WebSocket接続が開かれたときの処理
   private onOpen() {
+    // 前回の接続情報をクリア
+    this.offer = undefined;
+    this.answer = undefined;
+    this.localIceCandidates = [];
+    this.remoteIceCandidates = [];
+    this.iceServers = [];
+    this.peerConnection = undefined;
+
+    // WebSocket接続が開かれたときにシグナリングステップを進める
     this.connectionState = ConnectionState.WEBSOCKET_OPEN;
     this.nextSignalingStep(SignalingStep.REQUEST_OFFER);
   }
 
-  /**
-   * Handles the close event of the signaling client.
-   * Updates the connection state to WEBSOCKET_CLOSE.
-   * If the client is online, it disconnects the transport and retries signaling.
-   */
+  // WebSocket接続が切断されたときの処理
   private onClose() {
+    this.peerConnection?.close();
+    this.isOnline = false;
     this.connectionState = ConnectionState.WEBSOCKET_CLOSE;
-
-    // If the client is online, disconnect the transport and retry signaling
-    this.disconnect();
   }
 
-  // Handles the error that occurs during signaling.
+  // WebSocket接続でエラーが発生したときの処理
   private onError(error: Error) {
     this.connectionState = ConnectionState.FAILED;
   }
 
-  // Handles the change in the state of the peer connection.
+  // PeerConnectionの接続状態が変化したときの処理
   private peerConnectionStateChange(ev: Event): void {
     if (!this.peerConnection) return;
 
     const state = this.peerConnection.connectionState;
-    console.log('OnConnectionStateChange: ', state);
+    console.debug('OnConnectionStateChange: ', state);
 
     switch (state) {
       case 'new':
         break;
       case 'connecting':
-        this.connectionState = ConnectionState.CONNECTING;
-        this.currentRetryCount = 0;
         break;
       case 'connected':
+        this.connectionState = ConnectionState.CONNECTING;
+        this.currentRetryCount = 0;
+        this.nextSignalingStep(SignalingStep.FINISHED);
         break;
       case 'disconnected':
         break;
@@ -228,20 +223,16 @@ export class OmeSignalingClient extends EventEmitter implements SignalingClient 
         break;
       case 'closed':
         this.connectionState = ConnectionState.FAILED;
-
-        if (!this.transport) {
-          this.disconnect();
-        }
         break;
     }
   }
 
-  // Handles the change in signaling state of the peer connection.
+  // PeerConnectionのシグナリング状態が変化したときの処理
   private async signalingStateChange(ev: Event): Promise<void> {
     if (!this.peerConnection) return;
 
     const state = this.peerConnection.signalingState;
-    console.log('OnSignalingStateChange: ', state);
+    console.debug('OnSignalingStateChange: ', state);
 
     switch (state) {
       case 'stable':
@@ -259,7 +250,7 @@ export class OmeSignalingClient extends EventEmitter implements SignalingClient 
     }
   }
 
-  // Handles the negotiation needed event.
+  // PeerConnectionの交渉が必要なときの処理
   private negotiationNeeded(ev: Event): void {
     console.debug('OnNegotiationNeeded: ', ev);
 
@@ -267,15 +258,15 @@ export class OmeSignalingClient extends EventEmitter implements SignalingClient 
     this.nextSignalingStep(SignalingStep.CREATE_ANSWER_SDP);
   }
 
-  // Handles the ice connection state change event.
+  // PeerConnectionのICE接続状態が変化したときの処理
   private iceConnectionStateChange(ev: Event): void {
     if (!this.peerConnection) return;
 
     const state = this.peerConnection?.iceConnectionState;
-    console.log('OnIceConnectionStateChange: ', state);
+    console.debug('OnIceConnectionStateChange: ', state);
   }
 
-  // Handles the found ICE candidate event.
+  // ICE candidateが見つかったときの処理
   private foundIceCandidate(ev: RTCPeerConnectionIceEvent): void {
     if (!ev.candidate) return;
 
@@ -284,12 +275,12 @@ export class OmeSignalingClient extends EventEmitter implements SignalingClient 
     this.localIceCandidates.push(ev.candidate);
   }
 
-  // Handles the change in ICE gathering state.
+  // ICE candidateの収集状態が変化したときの処理
   private async iceGatheringStateChange(ev: Event): Promise<void> {
     if (!this.peerConnection) return;
 
     const state = this.peerConnection.iceGatheringState;
-    console.log('OnIceGatheringStateChange: ', state);
+    console.debug('OnIceGatheringStateChange: ', state);
 
     switch (state) {
       case 'new':
@@ -297,21 +288,19 @@ export class OmeSignalingClient extends EventEmitter implements SignalingClient 
       case 'gathering':
         break;
       case 'complete':
-        // Send answer SDP and ICE candidates to signaling server
-        const message: OMESignalingMessage = {
+        // AnswerSDPとICE candidatesをシグナリングサーバに送信
+        const message: OmeSignalingMessage = {
           id: this.id,
           command: 'candidate',
           sdp: this.answer,
           candidates: this.localIceCandidates
         };
-        this.transport.sendMessage(message);
-        // Finish signaling
-        this.nextSignalingStep(SignalingStep.FINISHED);
+        this.socket?.send(message);
         break;
     }
   }
 
-  // Advances the signaling process to the next step.
+  // シグナリングステップを進める
   private async nextSignalingStep(step: SignalingStep): Promise<void> {
     this.signalingStep = step;
     this.emit('signalingstepchange', step);
@@ -319,26 +308,25 @@ export class OmeSignalingClient extends EventEmitter implements SignalingClient 
 
     switch (step) {
       case SignalingStep.CONNECT_WEBSOCKET: {
-        this.init();
-        // Connect to signaling server
-        this.transport.connect();
-        // Wait for WebSocket connection to open -> OnOpen
+        // シグナリングサーバに接続
+        this.socket?.connect();
+        // WebSocket接続が開くのを待つ -> OnOpen
         break;
       }
       case SignalingStep.REQUEST_OFFER: {
-        // Request offer SDP from signaling server
+        // シグナリングサーバにオファーSDPを要求
         this.connectionState = ConnectionState.SIGNALING;
 
-        const message: OMESignalingMessage = {
+        const message: OmeSignalingMessage = {
           command: 'request_offer'
         };
-        this.transport.sendMessage(message);
-        // Wait for offer SDP from signaling server -> OnMessage
+        this.socket?.send(message);
+        // シグナリングサーバからのオファーSDPを待つ -> OnMessage
 
-        // If the offer is not received within a certain time, disconnect the transport and retry signaling
+        // 一定時間内にオファーを受け取らなかった場合，一度WebSocket接続を切断して再接続を試みる（たまにハングするため）
         setTimeout(() => {
           if (!this.isOnline) {
-            this.transport.disconnect();
+            this.socket?.disconnect();
             // Retry signaling
             this.retryConnect(SignalingStep.CONNECT_WEBSOCKET);
           }
@@ -349,7 +337,7 @@ export class OmeSignalingClient extends EventEmitter implements SignalingClient 
         if (!this.offer) return;
 
         if (!this.peerConnection) {
-          // Create RTCPeerConnection
+          // RTCPeerConnectionを生成
           this.peerConnection = this.createRTCPeerConnection({
             iceServers: this.iceServers,
             iceTransportPolicy: this.iceTransportPolicy
@@ -362,13 +350,13 @@ export class OmeSignalingClient extends EventEmitter implements SignalingClient 
           this.peerConnection.onsignalingstatechange = this.signalingStateChange.bind(this);
         }
 
-        // Set remote description
+        // オファーSDPをセット
         await this.peerConnection.setRemoteDescription(this.offer);
-        // Create answer SDP
+        // アンサーSDPを生成/セット
         const answer = await this.peerConnection.createAnswer();
         await this.peerConnection.setLocalDescription(answer);
         this.answer = answer;
-        // Generate ICE candidates step
+        // シグナリングステップを進める
         this.nextSignalingStep(SignalingStep.ICE_CANDIDATE);
 
         break;
@@ -381,7 +369,7 @@ export class OmeSignalingClient extends EventEmitter implements SignalingClient 
         this.peerConnection.onicegatheringstatechange = this.iceGatheringStateChange.bind(this);
         // send ICE candidates to signaling server -> OnIceGatheringStateChange/OnIceCandidate
 
-        // Add remote ICE candidates
+        // ICE candidatesを追加
         this.remoteIceCandidates.forEach((candidate) => {
           this.peerConnection?.addIceCandidate(candidate);
         });
@@ -393,13 +381,13 @@ export class OmeSignalingClient extends EventEmitter implements SignalingClient 
         if (!this.peerConnection) return;
 
         // Send answer SDP and ICE candidates to signaling server
-        const message: OMESignalingMessage = {
+        const message: OmeSignalingMessage = {
           id: this.id,
           command: 'answer',
           sdp: this.answer,
           candidates: this.localIceCandidates
         };
-        this.transport.sendMessage(message);
+        this.socket?.send(message);
         // Finish signaling
         this.nextSignalingStep(SignalingStep.FINISHED);
         break;
@@ -410,3 +398,5 @@ export class OmeSignalingClient extends EventEmitter implements SignalingClient 
     }
   }
 }
+
+export default OmeSignalingClient;
