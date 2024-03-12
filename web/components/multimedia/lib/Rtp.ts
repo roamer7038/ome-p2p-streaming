@@ -24,6 +24,7 @@ export class Rtp {
 
   private depacketizeH264(rtpPacket: RtpPacket) {
     const h264payload = H264RtpPayload.deSerialize(rtpPacket.payload, this.fragment);
+
     if (!this.start && h264payload.s) {
       this.start = true;
     } else if (!this.start) {
