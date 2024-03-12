@@ -78,12 +78,7 @@ export class H264Decoder {
       data: buffer
     });
 
-    try {
-      this.decoder.decode(encodedVideoChunk);
-    } catch (error) {
-      console.error('VideoDecoder: Error', error);
-      throw error;
-    }
+    this.decoder.decode(encodedVideoChunk);
   }
 
   close() {

@@ -1,8 +1,8 @@
 'use client';
 
 import Image from 'next/image';
+import { VideoPlayer } from '@/components/multimedia/VideoPlayer';
 import { Navbar, Footer, Button, Hero } from 'react-daisyui';
-import useRtpReceiver from '@/components/multimedia/hooks/useRtpReceiver';
 
 export default function Home() {
   return (
@@ -20,9 +20,7 @@ export default function Home() {
       <Hero className="min-h-[30rem] bg-base-200">
         <Hero.Content>
           {/* <Image className="relative" src="/next.svg" alt="Next.js Logo" width={180} height={37} priority /> */}
-          <canvas id="receiver" width="1280" height="640">
-            <RTPReceiver />
-          </canvas>
+          <VideoPlayer signalingServerUrl="ws://localhost:8080/app/qe651100810" />
           {/* <div>
             <h1 className="text-5xl font-bold">Hello Next.js!</h1>
             <p className="py-6">Next.js Web Application Template</p>
@@ -69,12 +67,4 @@ export default function Home() {
       </Footer>
     </>
   );
-}
-
-function RTPReceiver() {
-  const rtpReceiver = useRtpReceiver({
-    signalingServerUrl: 'ws://localhost:8080/app/qe651100810'
-  });
-
-  return <></>;
 }
