@@ -9,7 +9,6 @@ const meta: Meta = {
   }
 };
 export default meta;
-type Story = StoryObj<typeof VideoPlayer>;
 
 export const RTPVideoPlayer: StoryObj<typeof VideoPlayer> = {
   args: {
