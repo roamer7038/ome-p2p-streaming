@@ -83,13 +83,26 @@ const server = await createLibp2p({
   }
 });
 
+let currentPeers = server.getPeers().map((peer) => peer.toString());
+
+// ピアの接続イベントを処理する
+server.addEventListener('connection:open', () => {
+  const newPeers = server.getPeers().map((peer) => peer.toString());
+  const addedPeer = newPeers.filter((peer) => !currentPeers.includes(peer))[0];
+  currentPeers = newPeers;
+  console.debug('New peers:', addedPeer);
+});
+
+server.addEventListener('connection:close', () => {
+  const newPeers = server.getPeers().map((peer) => peer.toString());
+  const removedPeer = currentPeers.filter((peer) => !newPeers.includes(peer))[0];
+  currentPeers = newPeers;
+  console.debug('Removed peers:', removedPeer);
+});
+
 // start libp2p
 await server.start();
 console.log('libp2p has started');
 
 const listenAddrs = server.getMultiaddrs().map((addr) => addr.toString());
 console.log('libp2p is listening on:', listenAddrs);
-
-// stop libp2p
-// await server.stop();
-// console.log('libp2p has stopped');

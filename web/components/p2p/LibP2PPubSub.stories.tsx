@@ -1,8 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { useLibP2PNode } from './hooks/useLibP2PNode';
 
-const bootNodeAddr = '/ip4/172.27.79.121/tcp/58080/ws/p2p/12D3KooWJgSiZ4qMVr6VC3QWh6tmrqBLGTu2CySAgCegbRVMUYsJ';
-
 function LibP2PNode(props: { addr?: string }) {
   const { libp2p, multiaddrs, peers, urlParams } = useLibP2PNode(props.addr);
 
@@ -46,7 +44,7 @@ export default meta;
 
 export const Publisher: StoryObj<typeof LibP2PNode> = {
   args: {
-    addr: bootNodeAddr
+    addr: process.env.STORYBOOK_BOOT_NODE_ADDR
   },
   render: (args) => <LibP2PNode {...args} />
 };
