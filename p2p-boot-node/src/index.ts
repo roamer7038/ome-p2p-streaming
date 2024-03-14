@@ -1,3 +1,9 @@
+import fs from 'fs';
+import path from 'path';
+import url from 'url';
+import yargs from 'yargs';
+import { hideBin } from 'yargs/helpers';
+
 import { createLibp2p } from 'libp2p';
 import { createEd25519PeerId, exportToProtobuf, createFromProtobuf } from '@libp2p/peer-id-factory';
 import { webSockets } from '@libp2p/websockets';
@@ -7,21 +13,26 @@ import { yamux } from '@chainsafe/libp2p-yamux';
 import { circuitRelayServer } from '@libp2p/circuit-relay-v2';
 import { identify } from '@libp2p/identify';
 
-import fs from 'fs';
-import path from 'path';
-import url from 'url';
-
-import yargs from 'yargs';
-import { hideBin } from 'yargs/helpers';
-
 import { initializeLogger } from 'logger';
 
 // コマンドライン引数を解析する
-const argv = yargs(hideBin(process.argv)).argv;
-
-// `--bind`オプションが指定されていればその値を、そうでなければデフォルトの'0.0.0.0'を使用する
-const bindAddress = argv.bind || '0.0.0.0';
-console.log('bindAddress:', bindAddress);
+const argv = yargs(hideBin(process.argv))
+  .option('bind', {
+    // `--bind`オプションが指定されていればその値を、そうでなければデフォルトの'0.0.0.0'を使用する
+    alias: 'b',
+    type: 'string',
+    description: 'The address to bind to',
+    default: '0.0.0.0'
+  })
+  .option('port', {
+    // `--port`オプションが指定されていればその値を、そうでなければデフォルトの58080を使用する
+    alias: 'p',
+    type: 'number',
+    description: 'The port to bind to',
+    default: 58080
+  })
+  .help()
+  .parseSync();
 
 // console.logをオーバーライドし，ロギングを強化する．
 initializeLogger();
@@ -54,7 +65,7 @@ const server = await createLibp2p({
   start: false,
   addresses: {
     // コマンドライン引数で指定されたアドレスを使用する
-    listen: [`/ip4/${bindAddress}/tcp/58080/ws`]
+    listen: [`/ip4/${argv.bind}/tcp/${argv.port}/ws`]
   },
   transports: [webSockets({ filter: filters.all })],
   connectionEncryption: [noise()],
