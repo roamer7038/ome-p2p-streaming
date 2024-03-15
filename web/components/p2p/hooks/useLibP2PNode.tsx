@@ -27,6 +27,8 @@ export function useLibP2PNode(addr?: string) {
 
         // リッスン用のマルチアドレス付URLを生成する
         const urlParams = LibP2PNode.createUrlParams(multiaddrs[0]);
+        const url = `http://localhost:6006/?path=/story/multimedia-rtpvideoplayer--child-rtp-video-player&${urlParams}`
+        console.log('link to subscriber:', url);
         setUrlParams(urlParams);
       });
     }
@@ -44,7 +46,7 @@ export function useLibP2PNode(addr?: string) {
     };
   }, [createNode]);
 
-  return { libp2p: libp2pRef.current, multiaddrs, peers, urlParams };
+  return { libp2pRef, multiaddrs, peers, urlParams };
 }
 
 export default useLibP2PNode;

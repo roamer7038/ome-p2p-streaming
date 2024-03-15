@@ -8,6 +8,7 @@ import { webSockets } from '@libp2p/websockets';
 import * as filters from '@libp2p/websockets/filters';
 import { noise } from '@chainsafe/libp2p-noise';
 import { yamux } from '@chainsafe/libp2p-yamux';
+import { gossipsub, GossipSub } from '@chainsafe/libp2p-gossipsub';
 import { multiaddr } from '@multiformats/multiaddr';
 
 export class LibP2PNode extends EventEmitter {
@@ -49,7 +50,8 @@ export class LibP2PNode extends EventEmitter {
       },
       services: {
         identify: identify(),
-        dcutr: dcutr()
+        dcutr: dcutr(),
+        pubsub: gossipsub()
       },
       connectionManager: {
         minConnections: 0
@@ -120,6 +122,40 @@ export class LibP2PNode extends EventEmitter {
       console.debug('Listening on addresses:', multiaddrs);
       this.emit('onlisten', multiaddrs);
     });
+  }
+
+  // メッセージを送信する
+  async publish(topic: string, data: Uint8Array) {
+    const pubsub = this._libp2p.services.pubsub as GossipSub;
+    if (!pubsub) {
+      console.warn('The pubsub service is not available.');
+      return;
+    }
+
+    // サブスクライバーがいない場合は送らない
+    if (pubsub.getSubscribers(topic).length === 0) {
+      // console.warn('No subscribers for the topic:', topic);
+      return;
+    }
+
+    await pubsub.publish(topic, data);
+    // console.debug('Published message:', data);
+  }
+
+  // サブスクライブ登録する
+  async subscribe(topic: string, handler: (data: Uint8Array) => void) {
+    const pubsub = this._libp2p.services.pubsub as GossipSub;
+    if (!pubsub) {
+      console.warn('The pubsub service is not available.');
+      return;
+    }
+
+    pubsub.addEventListener('message', (msg) => {
+      // console.log('Received message:', msg);
+      handler(msg.detail.data);
+    });
+
+    await pubsub.subscribe(topic);
   }
 }
 

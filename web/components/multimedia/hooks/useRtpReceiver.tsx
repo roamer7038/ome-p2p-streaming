@@ -1,9 +1,11 @@
 import { useEffect, useCallback, useRef } from 'react';
 import { WebRTCClient, WebRTCClientConfiguration } from '../lib/WebRTCClient';
 import { RtpH264Player } from '../lib/RtpH264Player';
+import { LibP2PNode } from '../../p2p/lib/LibP2PNode';
 
 export interface Config extends WebRTCClientConfiguration {
   canvasRef: React.RefObject<HTMLCanvasElement>;
+  libp2pRef?: React.RefObject<LibP2PNode | undefined>;
 }
 
 export function useRtpReceiver(config: Config) {
@@ -40,8 +42,14 @@ export function useRtpReceiver(config: Config) {
 
       channel.onmessage = (event) => {
         // console.debug('DataChannel: Received message:', event.data);
+
         const buffer = Buffer.from(event.data);
         rtpH264Player.current?.decode(buffer);
+
+        if (config.libp2pRef?.current) {
+          // console.debug('Publishing to libp2p:', event.data);
+          config.libp2pRef.current.publish('rtp', new Uint8Array(event.data));
+        }
       };
     };
 
@@ -60,7 +68,7 @@ export function useRtpReceiver(config: Config) {
       webrtcClientRef.current.close();
       webrtcClientRef.current = null;
     }
-  }, []);
+  }, [config]);
 
   // This effect is used to create a WebRTC client and connect
   useEffect(() => {
@@ -69,7 +77,7 @@ export function useRtpReceiver(config: Config) {
     return () => {
       close();
     };
-  }, [initialize, close]);
+  }, []);
 
   return webrtcClientRef.current;
 }

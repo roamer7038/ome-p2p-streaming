@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react';
 import { useLibP2PNode } from './hooks/useLibP2PNode';
 
 function LibP2PNode(props: { addr?: string }) {
-  const { libp2p, multiaddrs, peers, urlParams } = useLibP2PNode(props.addr);
+  const { multiaddrs, peers, urlParams } = useLibP2PNode(props.addr);
 
   return (
     <>
